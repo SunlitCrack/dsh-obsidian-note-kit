@@ -74,14 +74,14 @@ node scripts/probe-mcp-tools.mjs --json     # 机器可读，便于比对
 - `rootExists: false` **只表示 `pathPrefix` 本身在磁盘上不存在**（此时 `count: 0`、`nodes: []`，附一句 `note`），**不是报错**。前缀存在但目录为空时 `rootExists: true` 而 `nodes` 可能为空。这两件事要分开判：前者说明你猜的路径错了，后者说明目录建了但还没内容。**不要引申成"读不到就算不存在"**——读不出来是下面那条 `unreadable`，`rootExists` 仍是 `true`。
 - `unreadable` 只在有子目录因权限或 IO 读不出来时出现（元素 `{ path, code }`，该目录节点带 `unreadable: true`）。**扫描途中目录被删除也走这条**，不改变 `rootExists`。看到它就不许把该子树当成空目录：读不出来 ≠ 没有笔记，据此新建分类会造出同义目录。
 
-`kb_find` 另有 `pathPrefix`，但**只在带 `query` 时生效**：它与 `project` / `tag` / `type` / `origin` 同为范围谓词，在候选阶段就生效（不会被窗口截断饿死），hybrid 的目录候选同样受它约束。前缀按**路径段边界**匹配——`P/知识/` 不会命中 `P/知识库篇/x.md`，`P/知识笔记` 命中其下所有深度。无 `query` 时传它会报 `VALIDATION` 并提示改用 `kb_tree`（无 query 的 `kb_find` 是项目清单 / L0 渲染，前缀在那里没有意义）。**省略 `pathPrefix` 时 `kb_find` 输出与旧版本逐字节一致**，行里不新增任何键。
+`kb_find` 另有 `pathPrefix`，但**只在带 `query` 时生效**：它与 `project` / `tag` / `type` / `origin` 同为范围谓词，在候选阶段就生效（不会被窗口截断饿死），hybrid 的目录候选同样受它约束。前缀按**路径段边界**匹配——`P/知识/` 不会命中 `P/知识库篇/x.md`，`P/知识笔记` 命中其下所有深度。无 `query` 时传它会报 `VALIDATION` 并提示改用 `kb_tree`。带 `query` 的检索省略 `pathPrefix` 时，沿用原有召回范围和结果字段。
 
 探测这台机器上到底有没有 `kb_tree`，**不能用"多传一个键看是否报错"**：本仓所有工具对未知参数都是静默忽略（只有必需参数缺失才报 `VALIDATION`）。按可靠性选：
 
 1. 看工具表里有没有 `kb_tree`（`tools/list`、本回合可用工具清单、`node scripts/probe-mcp-tools.mjs`）；
 2. 调 `kb_tree({ pathPrefix: '..' })`——非法前缀，有实现时返回 `{ ok: false, error: { code: 'VALIDATION' } }`，没有该工具时宿主报"未知工具"，两者可区分。不要用 `kb_tree({})` 探测：也能区分，但会白跑一次全库枚举。
 
-**回退（`kb_tree` 未挂载时）**：用 `kb_find({ project })` 的 L0 `index` markdown 里的路径集合，配合 `kb_find({ query, project })` 行的 `group` 字段推断目录层级；或直接用文件工具逐层列目录、按前缀跑 `find`（归类 skill §4 给了参考命令）。这条路径是 `kb_tree` 出现之前唯一可用的手工方式，**深度信息可能不全**——回退时如果某个深层目录看不出来存不存在，宁可问用户，也不要凭"应该没有"新建。
+**回退（`kb_tree` 未挂载时）**：用 `kb_find({ project })` 的 `entries.rows[].path` 推断目录层级。若返回分页字段，沿 `entries.nextOffset` 翻到 `entries.hasMore: false`。也可用文件工具按前缀列目录（归类 skill §4）。未看到完整目录时，向用户确认后再新建分类。
 
 能力全缺时照样要做目录现状核查，只是精度下降：以实际落盘 + 分类表登记为准，并在归类决定里说明"目录树只看到 N 层"。
 
@@ -114,7 +114,7 @@ node scripts/probe-mcp-tools.mjs --json     # 机器可读，便于比对
 - **改已有笔记先拿版本标识**（§1.1 第四项），写入时带上。出现版本冲突就重新读、重新生成差异，**绝不覆盖并发修改**。误操作按 §1.1 的恢复能力处理，不要自行建立第二套写日志。
 - `kb_gap` 是唯一的 dsh-kb 结构化写入特例：它维护带确定性 ID 的项目 `Inbox/缺口.md`，用于 `add/list/resolve` 幂等缺口记录；它不写知识笔记正文。该文件是插件元数据，不是待审笔记；MCP 的通用检索可能看到它，引用知识前不要把缺口清单当成事实笔记。
 - dsh-kb 不开放 `.obsidian`、`.dsh-trash` 等隐藏路径；主题、界面和插件配置不属于知识索引，按文件工具与 Obsidian 配置流程处理。
-- **不要手改或依赖磁盘上的 `<项目>/INDEX.md`**：dsh-kb 的 L0 是按需内存渲染，不再维护该文件。要看项目索引，用 `kb_find({ project })`。已有 `INDEX.md` 不迁移、不删除，但它不再随笔记更新。
+- **不要手改或依赖磁盘上的 `<项目>/INDEX.md`**：dsh-kb 的 L0 是按需内存渲染，不再维护该文件。要看完整 L0，用 `kb_find({ project, includeIndex: true })`（工具支持 `includeIndex` 时）。大项目优先用默认分页条目。已有 `INDEX.md` 不迁移、不删除，但它不再随笔记更新。
 - 手维护的 `index.md` / `log.md` 仍是笔记工作流的一部分，**必须当场登记**，不能由自动索引替代。注意大小写：大写 `INDEX.md` 是历史派生物，小写 `index.md` 是人维护的登记表。
 - 写入配置类文件遵循：① 写盘 → ② 让宿主重载 → ③ 回读确认未被覆盖。运行中的 Obsidian 插件配置不要直接改 `data.json`。
 - MCP 服务重载或宿主重启后，sessionful MCP 连接可能返回 `Session not found`；重建连接并确认状态后再继续。该问题属于 MCP 通道，不是 dsh-kb 检索层。
