@@ -1,4 +1,4 @@
-# dsh-obsidian-note-kit
+﻿# dsh-obsidian-note-kit
 
 一套可开箱部署的笔记工作流：让 AI agent 按规矩往 Obsidian 笔记库里写东西——**放哪**（归类）、**怎么写**（知识笔记 / 故障复盘），并且做到**规则只放一处、环境事实只放一处**。
 
@@ -242,6 +242,7 @@ mkdir -p my-vault
 - **适配层完全缺失也能工作**：通用层自带降级描述——用空库沙盒实测过，纯靠通用层 + 库内自己的总表，六步流程全部走通。
 - **未覆盖**：故障复盘与报错信号卡的迁移路径没单独跑过演习；它们的落盘 / 登记逻辑与知识笔记同构。
 - **来源分级字段不写会显示为未标注**：dsh-kb 对缺 `origin` 的笔记显示为 `unlabeled`（仍参与默认召回，但不冒充 `local`）；`web` / `inferred` 默认不进 `kb_find` 结果。适配层已把该字段列为必填项。
+- **更新布局字段 `updateLayout` 是可选开关**：写 `current-v1` 的笔记按「活区覆盖 / 证据只追加 / 变更记录有界」维护，写 `record-v1` 的整篇按历史读、只许加带日期的附录；**不写就是旧格式**，行为与升级前一致。标记写错（或给 `type: log` 配 `current-v1`）会让这篇进入「布局不可用」：`kb_read` 返回原文、正文改写被拒，只能先改 frontmatter。`kb_doctor({checks:'updates'})` 只检查结构，不检查内容对错。
 - **笔记正文写入统一走 Obsidian MCP**：`dsh-kb` 只做发现、读取、体检和结构化缺口，不再有 Inbox/审批写盘流程。MCP 侧的工具名**因实现而异**（seekstone 用 `create_note`/`patch_note` 并传 `prevHash`；Obsidian Local REST API 用 `vault_write`/`vault_patch` 并以 `ifMatch` 保护并发），以本机 `scripts/probe-mcp-tools.mjs` 实测为准。
 - **走 MCP 的写入通道在"任一侧重载"后会失效**：这类通道是 sessionful 的（客户端持 session id，服务端按 session 记状态），服务端插件重载或宿主重启会清掉 session、而客户端还握着旧 id，下一次调用报 `Session not found`——换参数重试无用。处理与预防见 `references/harness.md` §2「共同限制」。
 - **配置类改动都是"写盘 → 重载 → 回读"三步**：只写盘不重载等于没改；反过来先重载再写盘会被宿主的下一次保存盖掉。同上，细节见 `references/harness.md` §2。
